@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>משחק מיון לקטנטנים</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Assistant:wght@400;700&display=swap');
+        
+        body {
+            font-family: 'Assistant', sans-serif;
+            background-color: #f0f9ff;
+            touch-action: manipulation;
+            overflow-x: hidden;
+        }
+
+        .drop-zone {
+            transition: all 0.3s ease;
+            min-height: 200px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-start;
+        }
+
+        .drop-zone.drag-over {
+            transform: scale(1.02);
+            background-color: #fef08a !important;
+            border-color: #eab308 !important;
+        }
+
+        .item {
+            cursor: grab;
+            transition: transform 0.2s;
+            user-select: none;
+            touch-action: none;
+        }
+
+        .item:active {
+            cursor: grabbing;
+        }
+
+        .success-animation {
+            animation: bounce 0.5s ease;
+        }
+
+        @keyframes bounce {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.2); }
+        }
+
+        /* מניעת גלילה בזמן גרירה במובייל */
+        .dragging-active {
+            overflow: hidden;
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div class="max-w-6xl mx-auto text-center">
+        <h1 class="text-4xl md:text-5xl font-bold text-blue-600 mb-4">לאן זה שייך? 🧩</h1>
+        <p class="text-xl text-gray-700 mb-6">גררו את הפריטים לסל הנכון!</p>
+
+        <!-- מסך ניצחון מוסתר -->
+        <div id="win-message" class="hidden fixed inset-0 bg-white bg-opacity-95 z-50 flex flex-col items-center justify-center p-6 text-center">
+            <div class="bg-white p-12 rounded-full shadow-2xl border-8 border-yellow-400">
+                <h2 class="text-6xl font-bold text-green-500 mb-6">כל הכבוד! 🎉</h2>
+                <p class="text-2xl mb-8 font-bold">סיימתם למיין את הכל!</p>
+                <button onclick="resetGame()" class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-4 px-10 rounded-full text-2xl shadow-lg transform transition active:scale-95">
+                    לשחק שוב? 🔄
+                </button>
+            </div>
+        </div>
+
+        <!-- אזור הפריטים למיון -->
+        <div id="items-container" class="bg-white p-6 rounded-3xl shadow-inner mb-8 flex flex-wrap justify-center gap-4 min-h-[140px] border-2 border-blue-50">
+            <!-- פריטים יווצרו כאן ע"י JS -->
+        </div>
+
+        <!-- קטגוריות (יעדי גרירה) - מוצגות הוריזונטלית -->
+        <div class="flex flex-row flex-wrap md:flex-nowrap justify-center gap-4 w-full">
+            
+            <!-- חיות -->
+            <div id="category-animals" class="drop-zone flex-1 min-w-[150px] bg-green-100 border-4 border-dashed border-green-400 rounded-3xl p-4" data-category="animals">
+                <div class="text-5xl mb-2">🦁</div>
+                <h3 class="text-xl font-bold text-green-700">חיות</h3>
+                <div class="dropped-items flex flex-wrap justify-center gap-2 mt-4"></div>
+            </div>
+
+            <!-- כלי תחבורה -->
+            <div id="category-vehicles" class="drop-zone flex-1 min-w-[150px] bg-blue-100 border-4 border-dashed border-blue-400 rounded-3xl p-4" data-category="vehicles">
+                <div class="text-5xl mb-2">🚀</div>
+                <h3 class="text-xl font-bold text-blue-700">כלי תחבורה</h3>
+                <div class="dropped-items flex flex-wrap justify-center gap-2 mt-4"></div>
+            </div>
+
+            <!-- בגדים -->
+            <div id="category-clothes" class="drop-zone flex-1 min-w-[150px] bg-purple-100 border-4 border-dashed border-purple-400 rounded-3xl p-4" data-category="clothes">
+                <div class="text-5xl mb-2">👕</div>
+                <h3 class="text-xl font-bold text-purple-700">בגדים</h3>
+                <div class="dropped-items flex flex-wrap justify-center gap-2 mt-4"></div>
+            </div>
+            
+        </div>
+    </div>
+
+    <script>
+        const gameData = [
+            { id: 1, name: 'סוס', emoji: '🐎', category: 'animals' },
+            { id: 2, name: 'פרה', emoji: '🐄', category: 'animals' },
+            { id: 3, name: 'אריה', emoji: '🦁', category: 'animals' },
+            { id: 4, name: 'נחש', emoji: '🐍', category: 'animals' },
+            { id: 5, name: 'מכונית', emoji: '🚗', category: 'vehicles' },
+            { id: 6, name: 'אוטובוס', emoji: '🚌', category: 'vehicles' },
+            { id: 7, name: 'סירה', emoji: '⛵', category: 'vehicles' },
+            { id: 8, name: 'מטוס', emoji: '✈️', category: 'vehicles' },
+            { id: 9, name: 'חולצה', emoji: '👕', category: 'clothes' },
+            { id: 10, name: 'מכנסיים', emoji: '👖', category: 'clothes' },
+            { id: 11, name: 'גרביים', emoji: '🧦', category: 'clothes' },
+            { id: 12, name: 'מעיל', emoji: '🧥', category: 'clothes' }
+        ];
+
+        let draggedElement = null;
+        let remainingItems = 0;
+
+        function initGame() {
+            const container = document.getElementById('items-container');
+            container.innerHTML = '';
+            
+            // איפוס סלים
+            document.querySelectorAll('.dropped-items').forEach(el => el.innerHTML = '');
+            document.getElementById('win-message').classList.add('hidden');
+
+            // ערבוב פריטים
+            const shuffledItems = [...gameData].sort(() => Math.random() - 0.5);
+            remainingItems = shuffledItems.length;
+
+            shuffledItems.forEach(item => {
+                const el = document.createElement('div');
+                el.className = 'item bg-white shadow-md border-2 border-gray-100 rounded-2xl p-3 text-center w-24 h-24 flex flex-col items-center justify-center hover:scale-110 active:scale-95 transition-transform';
+                el.draggable = true;
+                el.id = `item-${item.id}`;
+                el.dataset.category = item.category;
+                el.dataset.name = item.name;
+                el.innerHTML = `
+                    <span class="text-4xl pointer-events-none">${item.emoji}</span>
+                    <span class="text-xs font-bold mt-1 pointer-events-none">${item.name}</span>
+                `;
+
+                // עכבר
+                el.addEventListener('dragstart', handleDragStart);
+                
+                // טאץ'
+                el.addEventListener('touchstart', handleTouchStart, { passive: false });
+                el.addEventListener('touchmove', handleTouchMove, { passive: false });
+                el.addEventListener('touchend', handleTouchEnd);
+
+                container.appendChild(el);
+            });
+        }
+
+        // עכבר
+        function handleDragStart(e) {
+            draggedElement = e.target.closest('.item');
+            e.dataTransfer.setData('text/plain', draggedElement.id);
+        }
+
+        const dropZones = document.querySelectorAll('.drop-zone');
+        dropZones.forEach(zone => {
+            zone.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                zone.classList.add('drag-over');
+            });
+
+            zone.addEventListener('dragleave', () => {
+                zone.classList.remove('drag-over');
+            });
+
+            zone.addEventListener('drop', (e) => {
+                e.preventDefault();
+                zone.classList.remove('drag-over');
+                const id = e.dataTransfer.getData('text/plain');
+                const itemEl = document.getElementById(id);
+                if (itemEl) handleDrop(itemEl, zone);
+            });
+        });
+
+        // טאץ'
+        let touchOffsetX = 0;
+        let touchOffsetY = 0;
+
+        function handleTouchStart(e) {
+            draggedElement = e.target.closest('.item');
+            const touch = e.touches[0];
+            const rect = draggedElement.getBoundingClientRect();
+            touchOffsetX = touch.clientX - rect.left;
+            touchOffsetY = touch.clientY - rect.top;
+            
+            document.body.classList.add('dragging-active');
+            draggedElement.style.position = 'fixed';
+            draggedElement.style.zIndex = '1000';
+            draggedElement.style.width = rect.width + 'px';
+            draggedElement.style.pointerEvents = 'none'; // מאפשר לזהות מה מתחתיו
+            
+            updatePosition(touch.clientX, touch.clientY);
+            e.preventDefault();
+        }
+
+        function handleTouchMove(e) {
+            if (!draggedElement) return;
+            const touch = e.touches[0];
+            updatePosition(touch.clientX, touch.clientY);
+            
+            const elementUnder = document.elementFromPoint(touch.clientX, touch.clientY);
+            const zone = elementUnder?.closest('.drop-zone');
+            
+            dropZones.forEach(z => z.classList.remove('drag-over'));
+            if (zone) zone.classList.add('drag-over');
+            
+            e.preventDefault();
+        }
+
+        function handleTouchEnd(e) {
+            if (!draggedElement) return;
+            
+            document.body.classList.remove('dragging-active');
+            const touch = e.changedTouches[0];
+            const elementUnder = document.elementFromPoint(touch.clientX, touch.clientY);
+            const zone = elementUnder?.closest('.drop-zone');
+            
+            const originalItem = draggedElement;
+            originalItem.style.position = '';
+            originalItem.style.zIndex = '';
+            originalItem.style.left = '';
+            originalItem.style.top = '';
+            originalItem.style.width = '';
+            originalItem.style.pointerEvents = '';
+
+            dropZones.forEach(z => z.classList.remove('drag-over'));
+
+            if (zone) {
+                handleDrop(originalItem, zone);
+            }
+            
+            draggedElement = null;
+        }
+
+        function updatePosition(x, y) {
+            draggedElement.style.left = (x - touchOffsetX) + 'px';
+            draggedElement.style.top = (y - touchOffsetY) + 'px';
+        }
+
+        function handleDrop(itemEl, zone) {
+            if (itemEl.dataset.category === zone.dataset.category) {
+                const target = zone.querySelector('.dropped-items');
+                const miniItem = document.createElement('div');
+                miniItem.className = 'text-3xl bg-white rounded-lg p-1 shadow-sm success-animation';
+                miniItem.innerHTML = itemEl.querySelector('.text-4xl').innerText;
+                target.appendChild(miniItem);
+                
+                itemEl.remove();
+                remainingItems--;
+                
+                zone.classList.add('success-animation');
+                setTimeout(() => zone.classList.remove('success-animation'), 500);
+
+                if (remainingItems === 0) {
+                    setTimeout(showWin, 400);
+                }
+            } else {
+                // אפקט רעידה לטעות
+                itemEl.classList.add('animate-bounce', 'bg-red-50');
+                setTimeout(() => itemEl.classList.remove('animate-bounce', 'bg-red-50'), 500);
+            }
+        }
+
+        function showWin() {
+            document.getElementById('win-message').classList.remove('hidden');
+        }
+
+        function resetGame() {
+            initGame();
+        }
+
+        window.onload = initGame;
+    </script>
+</body>
+</html>
